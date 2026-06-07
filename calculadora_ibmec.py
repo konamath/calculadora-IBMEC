@@ -17,10 +17,12 @@ Regras usadas (confirmadas com o usuário):
 
 - AS (substitutiva): substitui a MENOR nota entre AP1 e AP2 e entra com peso 40%.
 
-- IBMEC STARS: para se candidatar, o CR geral (média das notas finais das
-  matérias) precisa ser >= 9 E o aluno não pode ter reprovado em nenhuma
-  matéria (nenhuma nota final abaixo de 7). Quem fez AS em qualquer matéria
-  NÃO pode se candidatar.
+- CR do Semestre: média das notas finais das matérias do semestre.
+- CR Geral: média dos CRs de todos os semestres já cursados.
+
+- IBMEC STARS: para se candidatar, o CR do semestre precisa ser >= 9 E o aluno
+  não pode ter reprovado em nenhuma matéria (nenhuma nota final abaixo de 7).
+  Quem fez AS em qualquer matéria NÃO pode se candidatar.
 """
 
 # --------------------------------------------------------------------------- #
@@ -223,7 +225,7 @@ def notas_necessarias_para_final(materia, final_alvo):
 
 def texto_tabela_stars(materias):
     """
-    Calcula a tabela do CR (alvo: CR geral = 9) e devolve como texto.
+    Calcula a tabela do CR do semestre (alvo: CR = 9) e devolve como texto.
     Recalcula tudo do zero, então pode ser chamada de novo após edições.
     """
     linhas = []
@@ -247,7 +249,7 @@ def texto_tabela_stars(materias):
     # Nota final mínima que cada matéria pendente precisa (distribuição igual).
     share = (CR_STAR_MIN * n_tot - soma_completas) / k if k else None
 
-    linhas.append("--- Tabela para CR geral = 9 ---")
+    linhas.append("--- Tabela para CR do semestre = 9 ---")
     if k > 1:
         linhas.append("(distribuição igual entre as matérias pendentes)")
 
@@ -342,53 +344,52 @@ def editar_uma_nota(materias):
     return True
 
 
-def salvar_tabela(materias):
-    """Salva as notas e a tabela calculada em um arquivo de texto."""
-    nome_arq = input("Nome do arquivo (Enter = tabela_stars.txt): ").strip() \
-        or "tabela_stars.txt"
+def salvar_tabela(materias, render):
+    """Salva as notas e o resultado (gerado por 'render') em um arquivo .txt."""
+    nome_arq = input("Nome do arquivo (Enter = notas_ibmec.txt): ").strip() \
+        or "notas_ibmec.txt"
     try:
         with open(nome_arq, "w", encoding="utf-8") as f:
-            f.write("IBMEC STARS — notas e projeção de CR\n")
-            f.write("=" * 40 + "\n\n")
+            f.write("Calculadora de Notas IBMEC — notas e resultado\n")
+            f.write("=" * 46 + "\n\n")
             for m in materias:
                 f.write(f"{m['nome']}: {resumo_notas(m)}\n")
-            f.write("\n" + texto_tabela_stars(materias) + "\n")
-        print(f"  ✓ Tabela salva em '{nome_arq}'.")
+            f.write("\n" + render(materias) + "\n")
+        print(f"  ✓ Salvo em '{nome_arq}'.")
     except OSError as e:
         print(f"  ! Não foi possível salvar: {e}")
 
 
-def menu_edicao_stars(materias):
-    """Mantém as notas em memória para editar/recalcular ou salvar."""
+def menu_edicao(materias, render):
+    """
+    Mantém as notas em memória para editar/recalcular ou salvar.
+    'render' é a função que gera o texto do resultado (STARS ou CR do semestre).
+    """
     while True:
         print("\nO que deseja fazer?")
         print("  E - Editar uma nota e recalcular")
-        print("  S - Salvar a tabela em um arquivo .txt")
+        print("  S - Salvar em um arquivo .txt")
         print("  V - Voltar ao menu principal")
         op = input("Opção: ").strip().lower()
         if op in ("v", ""):
             return
         elif op == "e":
             if editar_uma_nota(materias):
-                print("\n" + texto_tabela_stars(materias))
+                print("\n" + render(materias))
         elif op == "s":
-            salvar_tabela(materias)
+            salvar_tabela(materias, render)
         else:
             print("  ! Opção inválida.")
 
 
-def funcionalidade_stars():
-    print("\n========== IBMEC STARS (CR GERAL) ==========")
-    print("Para ser IBMEC STAR: CR geral >= 9 e nenhuma matéria abaixo de 7.")
-
-    # Regra: quem fez AS não pode se candidatar (perguntado uma única vez).
-    if ler_sim_nao("\nVocê fez AS em alguma matéria? (s/n): "):
-        print("⛔ Quem fez AS NÃO pode se candidatar ao IBMEC STARS.")
-        return
-
-    n = int(ler_float("\nQuantas matérias você tem? ", 1, 50))
+def coletar_materias():
+    """
+    Coleta as matérias do semestre (nome + notas + TP).
+    O Teste de Progresso só pode ser feito em UMA matéria.
+    """
+    n = int(ler_float("\nQuantas matérias você tem no semestre? ", 1, 50))
     materias = []
-    tp_ja_usado = False  # o aluno só pode fazer Teste de Progresso em UMA matéria
+    tp_ja_usado = False
     for i in range(n):
         print(f"\n>>> Matéria {i + 1}:")
         nome = input("  Nome da matéria: ").strip() or f"Matéria {i + 1}"
@@ -398,10 +399,84 @@ def funcionalidade_stars():
         if tp is not None:
             tp_ja_usado = True
         materias.append({"nome": nome, "notas": notas, "tp": tp})
+    return materias
 
+
+def texto_cr_semestre(materias):
+    """Calcula o CR do semestre (média das notas finais) e devolve como texto."""
+    linhas = []
+    completas, pendentes = [], []
+    for m in materias:
+        m["faltando"] = [p for p in PROVAS if m["notas"][p] is None]
+        if not m["faltando"]:
+            m["final"] = nota_final(m["notas"], m["tp"] or 0.0)
+            completas.append(m)
+        else:
+            m["final"] = None
+            pendentes.append(m)
+
+    cab = f"{'Matéria':<22} {'Nota final':>12}"
+    linhas.append("--- CR do Semestre ---")
+    linhas.append(cab)
+    linhas.append("-" * len(cab))
+    for m in materias:
+        valor = fmt(m["final"]) if m["final"] is not None else "pendente"
+        linhas.append(f"{m['nome'][:22]:<22} {valor:>12}")
+    linhas.append("-" * len(cab))
+
+    if not completas:
+        linhas.append("Nenhuma matéria concluída — ainda não dá para calcular o CR.")
+        return "\n".join(linhas)
+
+    cr = sum(m["final"] for m in completas) / len(completas)
+    if pendentes:
+        nomes_pend = ", ".join(m["nome"] for m in pendentes)
+        qtd = len(completas)
+        rotulo = "1 concluída" if qtd == 1 else f"{qtd} concluídas"
+        linhas.append(f"CR parcial (só {rotulo}): {fmt(cr)}")
+        linhas.append(f"(ainda faltam, não contam: {nomes_pend})")
+    else:
+        linhas.append(f"CR do Semestre: {fmt(cr)}")
+
+    reprovadas = [m for m in completas if m["final"] < NOTA_MIN_APROVACAO]
+    if reprovadas:
+        nomes = ", ".join(f"{m['nome']} ({fmt(m['final'])})" for m in reprovadas)
+        linhas.append(f"⚠️  Reprovado em: {nomes} (abaixo de 7).")
+    return "\n".join(linhas)
+
+
+def funcionalidade_cr_semestre():
+    print("\n========== CR DO SEMESTRE ==========")
+    print("Média das notas finais das matérias do semestre.")
+    materias = coletar_materias()
+    print("\n" + texto_cr_semestre(materias))
+    menu_edicao(materias, texto_cr_semestre)
+
+
+def funcionalidade_cr_geral():
+    print("\n========== CR GERAL (MÉDIA DOS SEMESTRES) ==========")
+    print("Média dos CRs de todos os semestres já cursados.")
+    n = int(ler_float("\nQuantos semestres você já estudou? ", 1, 30))
+    crs = []
+    for i in range(n):
+        crs.append(ler_float(f"  CR do {i + 1}º semestre (0-10): ", 0, 10))
+    cr_geral = sum(crs) / n
+    print(f"\nCR Geral (média de {n} semestre(s)): {fmt(cr_geral)}")
+
+
+def funcionalidade_stars():
+    print("\n========== IBMEC STARS ==========")
+    print("Para ser IBMEC STAR: CR do semestre >= 9 e nenhuma matéria abaixo de 7.")
+
+    # Regra: quem fez AS não pode se candidatar (perguntado uma única vez).
+    if ler_sim_nao("\nVocê fez AS em alguma matéria? (s/n): "):
+        print("⛔ Quem fez AS NÃO pode se candidatar ao IBMEC STARS.")
+        return
+
+    materias = coletar_materias()
     # Mostra a tabela e mantém os dados para edição/recálculo/salvamento.
     print("\n" + texto_tabela_stars(materias))
-    menu_edicao_stars(materias)
+    menu_edicao(materias, texto_tabela_stars)
 
 
 # --------------------------------------------------------------------------- #
@@ -414,13 +489,19 @@ def main():
     while True:
         print("\nEscolha uma opção:")
         print("  1 - Nota mínima para passar de semestre")
-        print("  2 - IBMEC STARS (CR geral)")
+        print("  2 - CR do Semestre")
+        print("  3 - IBMEC STARS")
+        print("  4 - CR Geral (média dos semestres)")
         print("  0 - Sair")
         op = input("Opção: ").strip()
         if op == "1":
             funcionalidade_passar()
         elif op == "2":
+            funcionalidade_cr_semestre()
+        elif op == "3":
             funcionalidade_stars()
+        elif op == "4":
+            funcionalidade_cr_geral()
         elif op == "0":
             print("Até mais! 👋")
             break
